@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+markitdown[all]
+pinecone-client
+google-genai
+python-dotenv

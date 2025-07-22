@@ -1,9 +1,17 @@
 "use client";
 
-import { Folder, Plus, ChevronsLeft, ChevronRight, Trash } from "lucide-react";
+import {
+  Folder,
+  Plus,
+  ChevronsLeft,
+  ChevronRight,
+  Trash,
+  LogOut,
+} from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useRouter, usePathname } from "next/navigation";
+import { signOut } from "next-auth/react";
 
 import {
   Sidebar,
@@ -271,7 +279,16 @@ export function AppSidebar() {
         </TooltipProvider>
       </SidebarContent>
 
-      <SidebarFooter></SidebarFooter>
+      <SidebarFooter>
+        <Button
+          variant="ghost"
+          className="w-full justify-start text-red-500 hover:text-red-600"
+          onClick={() => signOut({ callbackUrl: "/" })}
+        >
+          <LogOut className="mr-2 h-4 w-4" />
+          Logout
+        </Button>
+      </SidebarFooter>
     </Sidebar>
   );
 }
