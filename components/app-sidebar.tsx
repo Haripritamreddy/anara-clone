@@ -1,7 +1,9 @@
 "use client";
 
-import { Folder, Plus, ChevronsLeft, ChevronRight } from "lucide-react";
+import { Folder, Plus, ChevronsLeft, ChevronRight, Trash } from "lucide-react";
 import { useState } from "react";
+import { Input } from "@/components/ui/input";
+import { useRouter, usePathname } from "next/navigation";
 
 import {
   Sidebar,
@@ -29,11 +31,108 @@ export function AppSidebar() {
   const { toggleSidebar } = useSidebar();
   const [hoveredSection, setHoveredSection] = useState<string | null>(null);
 
+  type FolderNode = {
+    id: string;
+    name: string;
+    open: boolean;
+  };
+
+  const [folders, setFolders] = useState<FolderNode[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [chatsOpen, setChatsOpen] = useState(true);
+  const [foldersOpen, setFoldersOpen] = useState(true);
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const createFolder = () => {
+    setFoldersOpen(true);
+    const newFolder: FolderNode = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2),
+      name: "Untitled",
+      open: false,
+    };
+    setFolders((prev) => [...prev, newFolder]);
+    // Navigate to the new folder page instead of making it editable
+    router.push(`/folder/${newFolder.id}`);
+  };
+
+  const updateFolderName = (id: string, name: string) => {
+    setFolders((prev) => prev.map((f) => (f.id === id ? { ...f, name } : f)));
+  };
+
+  // removed toggle function (no subfolder view)
+
+  const deleteFolder = (id: string) => {
+    // Check if we're currently viewing the folder being deleted
+    const currentFolderId = pathname.startsWith("/folder/")
+      ? pathname.split("/folder/")[1]
+      : null;
+
+    // Remove the folder from the list
+    setFolders((prev) => prev.filter((f) => f.id !== id));
+
+    // If we're currently viewing this folder, redirect to home
+    if (currentFolderId === id) {
+      router.push("/");
+    }
+  };
+
+  const renderFolders = () => (
+    <div className="space-y-1">
+      {folders.map((folder) => (
+        <div
+          key={folder.id}
+          className="group flex items-center gap-1 p-2 rounded-md hover:bg-sidebar-accent cursor-pointer"
+          onClick={() => router.push(`/folder/${folder.id}`)}
+        >
+          <Folder className="h-4 w-4" />
+          {editingId === folder.id ? (
+            <Input
+              value={folder.name}
+              onChange={(e) => updateFolderName(folder.id, e.target.value)}
+              onBlur={() => setEditingId(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") setEditingId(null);
+              }}
+              autoFocus
+              className="h-6 px-1 text-sm bg-transparent"
+            />
+          ) : (
+            <span
+              className="ml-1 text-sm flex-1 truncate"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setEditingId(folder.id);
+              }}
+            >
+              {folder.name || "Untitled"}
+            </span>
+          )}
+          {/* Delete icon */}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteFolder(folder.id);
+            }}
+            className="opacity-0 group-hover:opacity-100 text-red-600 hover:text-red-800 transition-opacity duration-150"
+          >
+            <Trash className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+
   return (
     <Sidebar className="group">
       <SidebarHeader className="h-14 flex-row items-center justify-between group-hover:pr-2 transition-all duration-200">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-lg px-2">AI LEARNING</span>
+          <button
+            onClick={() => router.push("/")}
+            className="font-semibold text-lg px-2 hover:text-foreground/80 transition-colors"
+          >
+            Home
+          </button>
         </div>
         <div className="flex items-center gap-1">
           <Button
@@ -53,7 +152,11 @@ export function AppSidebar() {
       <SidebarContent>
         <TooltipProvider>
           <SidebarGroup className="p-0">
-            <Collapsible defaultOpen className="group/collapsible">
+            <Collapsible
+              open={chatsOpen}
+              onOpenChange={setChatsOpen}
+              className="group/collapsible"
+            >
               <div
                 className="relative flex items-center justify-between mx-2 mb-1"
                 onMouseEnter={() => setHoveredSection("chats")}
@@ -101,7 +204,11 @@ export function AppSidebar() {
           </SidebarGroup>
 
           <SidebarGroup className="p-0">
-            <Collapsible defaultOpen className="group/collapsible">
+            <Collapsible
+              open={foldersOpen}
+              onOpenChange={setFoldersOpen}
+              className="group/collapsible"
+            >
               <div
                 className="relative flex items-center justify-between mx-2 mb-1"
                 onMouseEnter={() => setHoveredSection("folders")}
@@ -126,7 +233,7 @@ export function AppSidebar() {
                         className="size-7 opacity-100 transition-opacity duration-200 absolute right-0 p-0"
                         onClick={(e) => {
                           e.stopPropagation();
-                          // Handle create new folder
+                          createFolder();
                         }}
                       >
                         <Plus className="h-[15px] w-[15px]" />
@@ -140,15 +247,23 @@ export function AppSidebar() {
               </div>
               <CollapsibleContent>
                 <SidebarGroupContent>
-                  <div className="px-4 py-8 text-center">
-                    <Folder className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                    <p className="text-sm text-muted-foreground mb-4">
-                      Use folders to organize and chat with groups of files
-                    </p>
-                    <Button variant="outline" size="sm">
-                      New folder
-                    </Button>
-                  </div>
+                  {folders.length === 0 ? (
+                    <div className="px-4 py-8 text-center">
+                      <Folder className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                      <p className="text-sm text-muted-foreground mb-4">
+                        Use folders to organize and chat with groups of files
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => createFolder()}
+                      >
+                        New folder
+                      </Button>
+                    </div>
+                  ) : (
+                    renderFolders()
+                  )}
                 </SidebarGroupContent>
               </CollapsibleContent>
             </Collapsible>
