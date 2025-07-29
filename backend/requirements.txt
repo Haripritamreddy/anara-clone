@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 markitdown[all]
-pinecone-client
+pinecone[grpc]
 google-genai
 python-dotenv
+python-jose[cryptography]

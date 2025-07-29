@@ -4,6 +4,8 @@ import "./globals.css";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { Providers } from "@/components/providers";
+import { FolderProvider } from "@/contexts/FolderContext";
+import { Toaster } from "@/components/ui/sonner";
 import { getServerSession } from "next-auth";
 import { authOptions } from "./api/auth/[...nextauth]/route";
 
@@ -35,10 +37,13 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <Providers>
-          <SidebarProvider>
-            {session && <AppSidebar />}
-            <main className="w-full">{children}</main>
-          </SidebarProvider>
+          <FolderProvider>
+            <SidebarProvider>
+              {session && <AppSidebar />}
+              <main className="w-full">{children}</main>
+            </SidebarProvider>
+          </FolderProvider>
+          <Toaster />
         </Providers>
       </body>
     </html>

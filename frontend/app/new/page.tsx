@@ -33,11 +33,23 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useState } from "react";
+import { useState, useRef } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { documentService, debugService } from "@/lib/db";
+import { getJWTToken } from "@/lib/auth";
+import { useFolders } from "@/contexts/FolderContext";
+import { toast } from "sonner";
 
 export default function Home() {
   const { open } = useSidebar();
   const [importUrls, setImportUrls] = useState([""]);
+  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
+  const { data: session } = useSession();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const { createFolder } = useFolders();
 
   const handleUrlChange = (idx: number, value: string) => {
     setImportUrls((prev) => prev.map((url, i) => (i === idx ? value : url)));
@@ -49,6 +61,187 @@ export default function Home() {
 
   const handleRemoveUrl = (idx: number) => {
     setImportUrls((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = event.target.files;
+    console.log("📁 handleFileChange called", { files: files?.length, session: !!session, userEmail: session?.user?.email });
+    
+    if (!files || !session || !session.user?.email) {
+      console.log("❌ Early return: missing files, session, or email");
+      return;
+    }
+
+    try {
+      console.log("🗂️ Creating folder in IndexedDB...");
+      // 1. IMMEDIATE: Create folder and redirect
+      const folderId = await createFolder("Untitled");
+      console.log("✅ Folder created with ID:", folderId);
+      
+      // 2. IMMEDIATE: Redirect to folder page
+      router.push(`/folder/${folderId}`);
+      
+      // 3. IMMEDIATE: Show processing toast
+      const fileNames = Array.from(files).map(f => f.name).join(", ");
+      toast.loading(`Processing ${files.length} file(s): ${fileNames}`, {
+        id: `upload-${folderId}`,
+        duration: 30000 // 30 second timeout for loading
+      });
+      
+      // 4. BACKGROUND: Upload and process files
+      const processFiles = async () => {
+        try {
+          console.log("🚀 Uploading to backend...");
+          const jwtToken = await getJWTToken();
+          if (!jwtToken) {
+            throw new Error("Failed to get authentication token");
+          }
+
+          const formData = new FormData();
+          formData.append("folder_id", folderId);
+          for (let i = 0; i < files.length; i++) {
+            formData.append("files", files[i]);
+          }
+
+          const uploadResponse = await fetch("http://localhost:8000/ingest/file", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${jwtToken}`,
+            },
+            body: formData,
+          });
+
+          console.log("📡 Backend response:", uploadResponse.status, uploadResponse.statusText);
+          if (!uploadResponse.ok) throw new Error("Failed to upload files");
+
+          // Store documents in IndexedDB
+          console.log("💾 Storing documents in IndexedDB...");
+          const documentsToAdd = Array.from(files).map(file => ({
+            name: file.name,
+            folderId,
+            type: file.type || "Unknown",
+            size: file.size,
+            uploadedAt: new Date().toISOString(),
+            userId: session.user?.email || ""
+          }));
+
+          await documentService.addDocuments(documentsToAdd);
+          console.log("✅ Documents stored in IndexedDB");
+          
+          // Emit custom event to notify folder page to refresh
+          window.dispatchEvent(new CustomEvent('folderDocumentsUpdated', {
+            detail: { folderId }
+          }));
+          
+          // Update toast with success
+          toast.success(`Successfully processed ${files.length} file(s)`, {
+            id: `upload-${folderId}`,
+            duration: 4000 // Auto-dismiss after 4 seconds
+          });
+          
+        } catch (error) {
+          console.error("Upload failed:", error);
+          toast.error(`Failed to process files: ${error instanceof Error ? error.message : 'Unknown error'}`, {
+            id: `upload-${folderId}`,
+            duration: 6000 // Keep errors visible longer
+          });
+        }
+      };
+      
+      // Fire and forget - don't block UI
+      processFiles();
+      
+    } catch (error) {
+      console.error("Upload failed:", error);
+      toast.error(`Failed to create folder: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  };
+
+  const handleImportUrls = async () => {
+    if (!session || !session.user?.email) return;
+    
+    const validUrls = importUrls.filter((url) => url.trim() !== "");
+    if (validUrls.length === 0) return;
+
+    try {
+      // IMMEDIATE: Close dialog first
+      setIsImportDialogOpen(false);
+      
+      // 1. IMMEDIATE: Create folder and redirect
+      const folderId = await createFolder("Untitled");
+      
+      // 2. IMMEDIATE: Redirect to folder page
+      router.push(`/folder/${folderId}`);
+      
+      // 3. IMMEDIATE: Show processing toast
+      toast.loading(`Processing ${validUrls.length} URL(s): ${validUrls.join(", ")}`, {
+        id: `import-${folderId}`,
+        duration: 30000 // 30 second timeout for loading
+      });
+      
+      // 4. BACKGROUND: Import URLs
+      const processUrls = async () => {
+        try {
+          const jwtToken = await getJWTToken();
+          if (!jwtToken) {
+            throw new Error("Failed to get authentication token");
+          }
+
+          const importResponse = await fetch("http://localhost:8000/ingest/url", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${jwtToken}`,
+            },
+            body: JSON.stringify({
+              urls: validUrls,
+              folder_id: folderId,
+            }),
+          });
+
+          if (!importResponse.ok) throw new Error("Failed to import URLs");
+
+          // Store documents in IndexedDB
+          const documentsToAdd = validUrls.map(url => ({
+            name: url,
+            folderId,
+            type: "URL",
+            uploadedAt: new Date().toISOString(),
+            userId: session.user?.email || ""
+          }));
+
+          await documentService.addDocuments(documentsToAdd);
+          
+          // Emit custom event to notify folder page to refresh
+          window.dispatchEvent(new CustomEvent('folderDocumentsUpdated', {
+            detail: { folderId }
+          }));
+          
+          toast.success(`Successfully imported ${validUrls.length} URL(s)`, {
+            id: `import-${folderId}`,
+            duration: 4000 // Auto-dismiss after 4 seconds
+          });
+          
+          setImportUrls([""]); // Reset the form
+          
+        } catch (error) {
+          console.error("Import failed:", error);
+          toast.error(`Failed to import URLs: ${error instanceof Error ? error.message : 'Unknown error'}`, {
+            id: `import-${folderId}`,
+            duration: 6000 // Keep errors visible longer
+          });
+        }
+      };
+      
+      // Fire and forget
+      processUrls();
+      
+    } catch (error) {
+      console.error("Import failed:", error);
+      toast.error(`Failed to create folder: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
   };
 
   return (
@@ -120,7 +313,55 @@ export default function Home() {
                 </PromptInputActions>
               </PromptInput>
 
+              {/* Hidden file inputs */}
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={(e) => {
+                  console.log("📁 File input onChange triggered", e.target.files);
+                  handleFileChange(e);
+                }}
+                className="hidden"
+                multiple
+                accept="*/*"
+              />
+              <input
+                type="file"
+                ref={folderInputRef}
+                onChange={(e) => {
+                  console.log("📁 Folder input onChange triggered", e.target.files);
+                  handleFileChange(e);
+                }}
+                className="hidden"
+                multiple
+                {...{ webkitdirectory: "true" }}
+              />
+
               <div className="flex justify-center gap-4">
+                {/* Debug button */}
+                <Button 
+                  onClick={async () => {
+                    console.log("🔍 Debug - Session:", session);
+                    console.log("🔍 Debug - User:", session?.user);
+                    console.log("🔍 Debug - Access Token:", session?.accessToken);
+                    await debugService.getAllData();
+                  }}
+                  variant="outline"
+                  size="sm"
+                >
+                  Debug Session
+                </Button>
+                
+                <Button 
+                  onClick={async () => {
+                    await debugService.clearAllData();
+                  }}
+                  variant="outline"
+                  size="sm"
+                >
+                  Clear DB
+                </Button>
+                
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -132,17 +373,38 @@ export default function Home() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent className="w-56">
-                    <DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.preventDefault();
+                        console.log("🖱️ File dropdown clicked");
+                        console.log("📁 File input ref:", fileInputRef.current);
+                        // Small delay to ensure dropdown closes
+                        setTimeout(() => {
+                          fileInputRef.current?.click();
+                          console.log("✅ File input click triggered");
+                        }, 100);
+                      }}
+                    >
                       <File className="mr-2 h-4 w-4" />
                       <span>File</span>
                     </DropdownMenuItem>
-                    <DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={(e) => {
+                        e.preventDefault();
+                        console.log("🖱️ Folder dropdown clicked");
+                        // Small delay to ensure dropdown closes
+                        setTimeout(() => {
+                          folderInputRef.current?.click();
+                          console.log("✅ Folder input click triggered");
+                        }, 100);
+                      }}
+                    >
                       <Folder className="mr-2 h-4 w-4" />
                       <span>Folder</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Dialog>
+                <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
                   <DialogTrigger asChild>
                     <Button
                       variant="outline"
@@ -197,7 +459,12 @@ export default function Home() {
                           Cancel
                         </Button>
                       </DialogClose>
-                      <Button type="submit">Import</Button>
+                      <Button 
+                        type="submit" 
+                        onClick={handleImportUrls}
+                      >
+                        Import
+                      </Button>
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>

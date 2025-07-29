@@ -11,7 +11,8 @@ import {
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useRouter, usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
+import { useFolders } from "@/contexts/FolderContext";
 
 import {
   Sidebar,
@@ -39,49 +40,60 @@ export function AppSidebar() {
   const { toggleSidebar } = useSidebar();
   const [hoveredSection, setHoveredSection] = useState<string | null>(null);
 
-  type FolderNode = {
-    id: string;
-    name: string;
-    open: boolean;
-  };
-
-  const [folders, setFolders] = useState<FolderNode[]>([]);
+  const { data: session } = useSession();
+  const { folders, createFolder: contextCreateFolder, updateFolder: contextUpdateFolder, deleteFolder: contextDeleteFolder } = useFolders();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [chatsOpen, setChatsOpen] = useState(true);
   const [foldersOpen, setFoldersOpen] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
-  const createFolder = () => {
+  // Folders are now managed by FolderContext - no need for local loading
+
+  const createFolder = async () => {
+    if (!session?.user?.email) return;
+    
     setFoldersOpen(true);
-    const newFolder: FolderNode = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2),
-      name: "Untitled",
-      open: false,
-    };
-    setFolders((prev) => [...prev, newFolder]);
-    // Navigate to the new folder page instead of making it editable
-    router.push(`/folder/${newFolder.id}`);
+    try {
+      const folderId = await contextCreateFolder("Untitled");
+      router.push(`/folder/${folderId}`);
+    } catch (error) {
+      console.error("❌ Error creating folder:", error);
+    }
   };
 
-  const updateFolderName = (id: string, name: string) => {
-    setFolders((prev) => prev.map((f) => (f.id === id ? { ...f, name } : f)));
+  const updateFolderName = async (id: string, name: string) => {
+    if (!session?.user?.email) return;
+    
+    try {
+      await contextUpdateFolder(id, name);
+    } catch (error) {
+      console.error("❌ Error updating folder:", error);
+    }
   };
 
   // removed toggle function (no subfolder view)
 
-  const deleteFolder = (id: string) => {
+  const deleteFolder = async (id: string) => {
+    if (!session?.user?.email) return;
+    
     // Check if we're currently viewing the folder being deleted
     const currentFolderId = pathname.startsWith("/folder/")
       ? pathname.split("/folder/")[1]
       : null;
 
-    // Remove the folder from the list
-    setFolders((prev) => prev.filter((f) => f.id !== id));
-
-    // If we're currently viewing this folder, redirect to home
-    if (currentFolderId === id) {
-      router.push("/");
+    try {
+      // IMMEDIATE: Redirect if we're viewing this folder (before deletion for instant feel)
+      if (currentFolderId === id) {
+        router.push("/");
+        console.log("⚡ Redirected to home immediately");
+      }
+      
+      // Then delete (UI will update instantly, Pinecone cleanup happens in background)
+      await contextDeleteFolder(id);
+      
+    } catch (error) {
+      console.error("❌ Error deleting folder:", error);
     }
   };
 
