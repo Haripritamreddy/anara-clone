@@ -17,14 +17,35 @@ export interface Document {
   userId: string;
 }
 
+export interface Chat {
+  id: string;
+  title: string;
+  createdAt: string; // ISO string
+  updatedAt: string; // ISO string
+  userId: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  chatId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string; // ISO string
+  userId: string;
+}
+
 const db = new Dexie('AnaraCloneDB') as Dexie & {
   folders: EntityTable<Folder, 'id'>;
   documents: EntityTable<Document, 'id'>;
+  chats: EntityTable<Chat, 'id'>;
+  chatMessages: EntityTable<ChatMessage, 'id'>;
 };
 
-db.version(3).stores({
+db.version(4).stores({
   folders: 'id, name, createdAt, userId, [id+userId]',
-  documents: 'id, name, folderId, type, uploadedAt, userId, [folderId+userId]'
+  documents: 'id, name, folderId, type, uploadedAt, userId, [folderId+userId]',
+  chats: 'id, title, createdAt, updatedAt, userId, [userId+createdAt]',
+  chatMessages: 'id, chatId, role, createdAt, userId, [chatId+createdAt]'
 });
 
 export { db };
@@ -113,5 +134,87 @@ export const documentService = {
 
   async deleteDocument(id: string): Promise<void> {
     await db.documents.delete(id);
+  }
+};
+
+export const chatService = {
+  async createChat(title: string, userId: string): Promise<string> {
+    const chatId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    
+    console.log("💬 Creating chat in DB:", { chatId, title, userId });
+    
+    try {
+      await db.chats.add({
+        id: chatId,
+        title,
+        createdAt: now,
+        updatedAt: now,
+        userId
+      });
+      console.log("✅ Chat created in IndexedDB successfully");
+      return chatId;
+    } catch (error) {
+      console.error("❌ Error creating chat:", error);
+      throw error;
+    }
+  },
+
+  async getChats(userId: string): Promise<Chat[]> {
+    return db.chats.where('userId').equals(userId).reverse().sortBy('updatedAt');
+  },
+
+  async getChat(id: string, userId: string): Promise<Chat | undefined> {
+    return db.chats.where({ id, userId }).first();
+  },
+
+  async updateChatTitle(id: string, title: string): Promise<void> {
+    await db.chats.where('id').equals(id).modify({
+      title,
+      updatedAt: new Date().toISOString()
+    });
+  },
+
+  async deleteChat(id: string, userId: string): Promise<void> {
+    await db.transaction('rw', [db.chats, db.chatMessages], async () => {
+      await db.chats.where({ id, userId }).delete();
+      await db.chatMessages.where({ chatId: id, userId }).delete();
+    });
+  }
+};
+
+export const messageService = {
+  async addMessage(message: Omit<ChatMessage, 'id'>): Promise<string> {
+    const messageId = crypto.randomUUID();
+    const messageWithId = {
+      ...message,
+      id: messageId
+    };
+    
+    try {
+      await db.chatMessages.add(messageWithId);
+      
+      // Update chat's updatedAt timestamp
+      await db.chats.where('id').equals(message.chatId).modify({
+        updatedAt: message.createdAt
+      });
+      
+      return messageId;
+    } catch (error) {
+      console.error("❌ Error adding message:", error);
+      throw error;
+    }
+  },
+
+  async getMessages(chatId: string, userId: string): Promise<ChatMessage[]> {
+    return db.chatMessages.where({ chatId, userId }).sortBy('createdAt');
+  },
+
+  async updateMessage(id: string, content: string): Promise<void> {
+    await db.chatMessages.where('id').equals(id).modify({ content });
+  },
+
+  async deleteMessage(id: string): Promise<void> {
+    await db.chatMessages.delete(id);
   }
 };

@@ -36,7 +36,7 @@ import { Input } from "@/components/ui/input";
 import { useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { documentService, debugService } from "@/lib/db";
+import { documentService, debugService, chatService, messageService } from "@/lib/db";
 import { getJWTToken } from "@/lib/auth";
 import { useFolders } from "@/contexts/FolderContext";
 import { toast } from "sonner";
@@ -50,6 +50,7 @@ export default function Home() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { createFolder } = useFolders();
+  const [chatMessage, setChatMessage] = useState("");
 
   const handleUrlChange = (idx: number, value: string) => {
     setImportUrls((prev) => prev.map((url, i) => (i === idx ? value : url)));
@@ -244,6 +245,34 @@ export default function Home() {
     }
   };
 
+  const handleChatSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!chatMessage.trim() || !session?.user?.email) return;
+    
+    try {
+      // 1. Create new chat
+      const chatTitle = chatMessage.slice(0, 50) + (chatMessage.length > 50 ? "..." : "");
+      const chatId = await chatService.createChat(chatTitle, session.user.email);
+      
+      // 2. Add user message to chat
+      await messageService.addMessage({
+        chatId,
+        role: "user",
+        content: chatMessage,
+        createdAt: new Date().toISOString(),
+        userId: session.user.email,
+      });
+      
+      // 3. Redirect to chat page
+      router.push(`/chat/${chatId}`);
+      
+    } catch (error) {
+      console.error("Failed to create chat:", error);
+      toast.error("Failed to start chat");
+    }
+  };
+
   return (
     <div className="flex h-screen bg-background">
       <div className="flex-1 flex flex-col">
@@ -260,9 +289,23 @@ export default function Home() {
               </p>
             </div>
             <div className="space-y-8">
-              <PromptInput className="h-auto">
-                <PromptInputTextarea placeholder="Ask your library a question..." />
-                <PromptInputActions className="justify-between">
+              <form onSubmit={handleChatSubmit}>
+                <PromptInput 
+                  className="h-auto"
+                  onSubmit={() => {
+                    const form = document.querySelector('form') as HTMLFormElement;
+                    if (form) {
+                      const event = new Event('submit', { bubbles: true, cancelable: true });
+                      form.dispatchEvent(event);
+                    }
+                  }}
+                >
+                  <PromptInputTextarea 
+                    placeholder="Ask your library a question..." 
+                    value={chatMessage}
+                    onChange={(e) => setChatMessage(e.target.value)}
+                  />
+                  <PromptInputActions className="justify-between">
                   <div className="flex items-center gap-2">
                     <PromptInputAction tooltip="Select a model">
                       <Select defaultValue="flash">
@@ -303,15 +346,18 @@ export default function Home() {
                   </div>
                   <PromptInputAction tooltip="Submit prompt">
                     <Button
+                      type="submit"
                       size="icon"
                       variant="default"
                       className="size-8 rounded-full"
+                      disabled={!chatMessage.trim()}
                     >
                       <ArrowUp className="size-5" />
                     </Button>
                   </PromptInputAction>
                 </PromptInputActions>
               </PromptInput>
+              </form>
 
               {/* Hidden file inputs */}
               <input
