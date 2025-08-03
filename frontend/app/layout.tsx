@@ -5,6 +5,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { Providers } from "@/components/providers";
 import { FolderProvider } from "@/contexts/FolderContext";
+import { ChatProvider } from "@/contexts/ChatContext";
 import { Toaster } from "@/components/ui/sonner";
 import { getServerSession } from "next-auth";
 import { authOptions } from "./api/auth/[...nextauth]/route";
@@ -38,10 +39,12 @@ export default async function RootLayout({
       >
         <Providers>
           <FolderProvider>
-            <SidebarProvider>
-              {session && <AppSidebar />}
-              <main className="w-full">{children}</main>
-            </SidebarProvider>
+            <ChatProvider>
+              <SidebarProvider>
+                {session && <AppSidebar />}
+                <main className="w-full">{children}</main>
+              </SidebarProvider>
+            </ChatProvider>
           </FolderProvider>
           <Toaster />
         </Providers>

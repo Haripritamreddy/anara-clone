@@ -30,9 +30,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { use, useState, useRef, useEffect } from "react";
 import { useSession } from "next-auth/react";
-import { documentService, type Document } from "@/lib/db";
+import { useRouter } from "next/navigation";
+import { documentService, chatService, type Document } from "@/lib/db";
 import { getJWTToken } from "@/lib/auth";
 import { toast } from "sonner";
+import { useChats } from "@/contexts/ChatContext";
 
 export default function FolderPage({
   params,
@@ -42,6 +44,8 @@ export default function FolderPage({
   const { open } = useSidebar();
   const { id } = use(params);
   const { data: session } = useSession();
+  const router = useRouter();
+  const { createChat } = useChats();
   const [documents, setDocuments] = useState<Document[]>([]);
   const [importUrls, setImportUrls] = useState([""]);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -255,6 +259,22 @@ export default function FolderPage({
     }
   };
 
+  const handleNewChat = async () => {
+    if (!session?.user?.email) return;
+    
+    try {
+      // Create new chat using context (this will update the sidebar)
+      const chatId = crypto.randomUUID();
+      await createChat(chatId); // Use context method instead of direct service call
+      
+      // Navigate to chat page with folder parameter
+      router.push(`/chat/${chatId}?folder=${id}`);
+    } catch (error) {
+      console.error("❌ Error creating chat:", error);
+      toast.error("Failed to create chat");
+    }
+  };
+
   return (
     <div className="flex h-screen bg-background">
       <div className="flex-1 flex flex-col">
@@ -268,7 +288,11 @@ export default function FolderPage({
               <h1 className="text-3xl font-bold">Folder Contents - {id}</h1>
 
               <div className="flex gap-4">
-                <Button variant="outline" className="flex items-center gap-2">
+                <Button 
+                  variant="outline" 
+                  className="flex items-center gap-2"
+                  onClick={handleNewChat}
+                >
                   <MessageSquare className="h-4 w-4" />
                   New Chat
                 </Button>

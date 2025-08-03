@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
-import { Upload, Link, ArrowUp, File, Folder, Trash } from "lucide-react";
+import { Upload, Link, ArrowUp, File, Folder, Trash, Globe } from "lucide-react";
 import {
   PromptInput,
   PromptInputActions,
@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FolderCombobox } from "@/components/ui/folder-combobox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,10 +37,12 @@ import { Input } from "@/components/ui/input";
 import { useState, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { documentService, debugService, chatService, messageService } from "@/lib/db";
+import { documentService, chatService, messageService } from "@/lib/db";
 import { getJWTToken } from "@/lib/auth";
 import { useFolders } from "@/contexts/FolderContext";
+import { useChats } from "@/contexts/ChatContext";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 export default function Home() {
   const { open } = useSidebar();
@@ -50,7 +53,10 @@ export default function Home() {
   const folderInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const { createFolder } = useFolders();
+  const { refreshChats } = useChats();
   const [chatMessage, setChatMessage] = useState("");
+  const [selectedFolder, setSelectedFolder] = useState("");
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
 
   const handleUrlChange = (idx: number, value: string) => {
     setImportUrls((prev) => prev.map((url, i) => (i === idx ? value : url)));
@@ -68,18 +74,13 @@ export default function Home() {
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
     const files = event.target.files;
-    console.log("📁 handleFileChange called", { files: files?.length, session: !!session, userEmail: session?.user?.email });
-    
     if (!files || !session || !session.user?.email) {
-      console.log("❌ Early return: missing files, session, or email");
       return;
     }
 
     try {
-      console.log("🗂️ Creating folder in IndexedDB...");
       // 1. IMMEDIATE: Create folder and redirect
       const folderId = await createFolder("Untitled");
-      console.log("✅ Folder created with ID:", folderId);
       
       // 2. IMMEDIATE: Redirect to folder page
       router.push(`/folder/${folderId}`);
@@ -94,7 +95,6 @@ export default function Home() {
       // 4. BACKGROUND: Upload and process files
       const processFiles = async () => {
         try {
-          console.log("🚀 Uploading to backend...");
           const jwtToken = await getJWTToken();
           if (!jwtToken) {
             throw new Error("Failed to get authentication token");
@@ -114,11 +114,9 @@ export default function Home() {
             body: formData,
           });
 
-          console.log("📡 Backend response:", uploadResponse.status, uploadResponse.statusText);
           if (!uploadResponse.ok) throw new Error("Failed to upload files");
 
           // Store documents in IndexedDB
-          console.log("💾 Storing documents in IndexedDB...");
           const documentsToAdd = Array.from(files).map(file => ({
             name: file.name,
             folderId,
@@ -129,7 +127,6 @@ export default function Home() {
           }));
 
           await documentService.addDocuments(documentsToAdd);
-          console.log("✅ Documents stored in IndexedDB");
           
           // Emit custom event to notify folder page to refresh
           window.dispatchEvent(new CustomEvent('folderDocumentsUpdated', {
@@ -142,9 +139,8 @@ export default function Home() {
             duration: 4000 // Auto-dismiss after 4 seconds
           });
           
-        } catch (error) {
-          console.error("Upload failed:", error);
-          toast.error(`Failed to process files: ${error instanceof Error ? error.message : 'Unknown error'}`, {
+        } catch {
+          toast.error("Failed to process files", {
             id: `upload-${folderId}`,
             duration: 6000 // Keep errors visible longer
           });
@@ -154,9 +150,8 @@ export default function Home() {
       // Fire and forget - don't block UI
       processFiles();
       
-    } catch (error) {
-      console.error("Upload failed:", error);
-      toast.error(`Failed to create folder: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } catch {
+      toast.error("Failed to create folder");
     }
   };
 
@@ -227,9 +222,8 @@ export default function Home() {
           
           setImportUrls([""]); // Reset the form
           
-        } catch (error) {
-          console.error("Import failed:", error);
-          toast.error(`Failed to import URLs: ${error instanceof Error ? error.message : 'Unknown error'}`, {
+        } catch {
+          toast.error("Failed to import URLs", {
             id: `import-${folderId}`,
             duration: 6000 // Keep errors visible longer
           });
@@ -239,9 +233,8 @@ export default function Home() {
       // Fire and forget
       processUrls();
       
-    } catch (error) {
-      console.error("Import failed:", error);
-      toast.error(`Failed to create folder: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } catch {
+      toast.error("Failed to create folder");
     }
   };
 
@@ -251,9 +244,9 @@ export default function Home() {
     if (!chatMessage.trim() || !session?.user?.email) return;
     
     try {
-      // 1. Create new chat
-      const chatTitle = chatMessage.slice(0, 50) + (chatMessage.length > 50 ? "..." : "");
-      const chatId = await chatService.createChat(chatTitle, session.user.email);
+      // 1. Create new chat with UUID as title
+      const chatId = crypto.randomUUID();
+      await chatService.createChat(chatId, session.user.email);
       
       // 2. Add user message to chat
       await messageService.addMessage({
@@ -264,11 +257,16 @@ export default function Home() {
         userId: session.user.email,
       });
       
-      // 3. Redirect to chat page
-      router.push(`/chat/${chatId}`);
+      // 3. Refresh chats in sidebar
+      await refreshChats();
       
-    } catch (error) {
-      console.error("Failed to create chat:", error);
+      // 4. Redirect to chat page with folder selection
+      const redirectUrl = selectedFolder 
+        ? `/chat/${chatId}?folder=${selectedFolder}`
+        : `/chat/${chatId}`;
+      router.push(redirectUrl);
+      
+    } catch {
       toast.error("Failed to start chat");
     }
   };
@@ -307,41 +305,40 @@ export default function Home() {
                   />
                   <PromptInputActions className="justify-between">
                   <div className="flex items-center gap-2">
-                    <PromptInputAction tooltip="Select a model">
-                      <Select defaultValue="flash">
-                        <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="flash">
-                            Gemini 2.5 Flash
-                          </SelectItem>
-                          <SelectItem value="pro">Gemini 2.5 Pro</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </PromptInputAction>
                     <PromptInputAction tooltip="Set response length">
                       <Select defaultValue="250">
                         <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="250">250 words</SelectItem>
-                          <SelectItem value="500">500 words</SelectItem>
-                          <SelectItem value="1000">1000 words</SelectItem>
+                          <SelectItem value="250">250 tokens</SelectItem>
+                          <SelectItem value="500">500 tokens</SelectItem>
+                          <SelectItem value="1000">1000 tokens</SelectItem>
                         </SelectContent>
                       </Select>
                     </PromptInputAction>
-                    <PromptInputAction tooltip="Select a source">
-                      <Select defaultValue="library">
-                        <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="library">Library</SelectItem>
-                          <SelectItem value="web">Web</SelectItem>
-                        </SelectContent>
-                      </Select>
+                    <PromptInputAction tooltip="Select folder to search">
+                      <FolderCombobox
+                        value={selectedFolder}
+                        onValueChange={setSelectedFolder}
+                        placeholder="Select folder..."
+                        className="w-auto"
+                      />
+                    </PromptInputAction>
+                    <PromptInputAction tooltip={webSearchEnabled ? "Disable web search" : "Enable web search"}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+                        className={cn(
+                          "h-auto p-1 text-xs",
+                          webSearchEnabled 
+                            ? "text-primary bg-primary/10" 
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Globe className="h-4 w-4" />
+                      </Button>
                     </PromptInputAction>
                   </div>
                   <PromptInputAction tooltip="Submit prompt">
@@ -364,7 +361,6 @@ export default function Home() {
                 type="file"
                 ref={fileInputRef}
                 onChange={(e) => {
-                  console.log("📁 File input onChange triggered", e.target.files);
                   handleFileChange(e);
                 }}
                 className="hidden"
@@ -375,7 +371,6 @@ export default function Home() {
                 type="file"
                 ref={folderInputRef}
                 onChange={(e) => {
-                  console.log("📁 Folder input onChange triggered", e.target.files);
                   handleFileChange(e);
                 }}
                 className="hidden"
@@ -385,28 +380,6 @@ export default function Home() {
 
               <div className="flex justify-center gap-4">
                 {/* Debug button */}
-                <Button 
-                  onClick={async () => {
-                    console.log("🔍 Debug - Session:", session);
-                    console.log("🔍 Debug - User:", session?.user);
-                    console.log("🔍 Debug - Access Token:", session?.accessToken);
-                    await debugService.getAllData();
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  Debug Session
-                </Button>
-                
-                <Button 
-                  onClick={async () => {
-                    await debugService.clearAllData();
-                  }}
-                  variant="outline"
-                  size="sm"
-                >
-                  Clear DB
-                </Button>
                 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -422,12 +395,9 @@ export default function Home() {
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.preventDefault();
-                        console.log("🖱️ File dropdown clicked");
-                        console.log("📁 File input ref:", fileInputRef.current);
                         // Small delay to ensure dropdown closes
                         setTimeout(() => {
                           fileInputRef.current?.click();
-                          console.log("✅ File input click triggered");
                         }, 100);
                       }}
                     >
@@ -437,11 +407,9 @@ export default function Home() {
                     <DropdownMenuItem
                       onClick={(e) => {
                         e.preventDefault();
-                        console.log("🖱️ Folder dropdown clicked");
                         // Small delay to ensure dropdown closes
                         setTimeout(() => {
                           folderInputRef.current?.click();
-                          console.log("✅ Folder input click triggered");
                         }, 100);
                       }}
                     >

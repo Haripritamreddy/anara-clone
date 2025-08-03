@@ -7,12 +7,14 @@ import {
   ChevronRight,
   Trash,
   LogOut,
+  MessageSquare,
 } from "lucide-react";
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useRouter, usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { useFolders } from "@/contexts/FolderContext";
+import { useChats } from "@/contexts/ChatContext";
 
 import {
   Sidebar,
@@ -42,6 +44,7 @@ export function AppSidebar() {
 
   const { data: session } = useSession();
   const { folders, createFolder: contextCreateFolder, updateFolder: contextUpdateFolder, deleteFolder: contextDeleteFolder } = useFolders();
+  const { chats, createChat, deleteChat, updateChatTitle } = useChats();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [chatsOpen, setChatsOpen] = useState(true);
   const [foldersOpen, setFoldersOpen] = useState(true);
@@ -62,6 +65,29 @@ export function AppSidebar() {
     }
   };
 
+  const createNewChat = async () => {
+    if (!session?.user?.email) return;
+    
+    setChatsOpen(true);
+    try {
+      const chatId = crypto.randomUUID();
+      await createChat(chatId); // Title will be the UUID
+      
+      // Check if we're on a folder page to maintain folder context
+      const currentFolderId = pathname.startsWith("/folder/")
+        ? pathname.split("/folder/")[1]
+        : null;
+      
+      const redirectUrl = currentFolderId 
+        ? `/chat/${chatId}?folder=${currentFolderId}`
+        : `/chat/${chatId}`;
+      
+      router.push(redirectUrl);
+    } catch (error) {
+      console.error("❌ Error creating chat:", error);
+    }
+  };
+
   const updateFolderName = async (id: string, name: string) => {
     if (!session?.user?.email) return;
     
@@ -69,6 +95,16 @@ export function AppSidebar() {
       await contextUpdateFolder(id, name);
     } catch (error) {
       console.error("❌ Error updating folder:", error);
+    }
+  };
+
+  const updateChatName = async (id: string, title: string) => {
+    if (!session?.user?.email) return;
+    
+    try {
+      await updateChatTitle(id, title);
+    } catch (error) {
+      console.error("❌ Error updating chat:", error);
     }
   };
 
@@ -96,6 +132,74 @@ export function AppSidebar() {
       console.error("❌ Error deleting folder:", error);
     }
   };
+
+  const deleteChatHandler = async (id: string) => {
+    if (!session?.user?.email) return;
+    
+    // Check if we're currently viewing the chat being deleted
+    const currentChatId = pathname.startsWith("/chat/")
+      ? pathname.split("/chat/")[1]
+      : null;
+
+    try {
+      // IMMEDIATE: Redirect if we're viewing this chat (before deletion for instant feel)
+      if (currentChatId === id) {
+        router.push("/new");
+      }
+      
+      // Then delete
+      await deleteChat(id);
+      
+    } catch (error) {
+      console.error("❌ Error deleting chat:", error);
+    }
+  };
+
+  const renderChats = () => (
+    <div className="space-y-1">
+      {chats.map((chat) => (
+        <div
+          key={chat.id}
+          className="group flex items-center gap-1 p-2 rounded-md hover:bg-sidebar-accent cursor-pointer"
+          onClick={() => router.push(`/chat/${chat.id}`)}
+        >
+          <MessageSquare className="h-4 w-4" />
+          {editingId === chat.id ? (
+            <Input
+              value={chat.title}
+              onChange={(e) => updateChatName(chat.id, e.target.value)}
+              onBlur={() => setEditingId(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") setEditingId(null);
+              }}
+              autoFocus
+              className="h-6 px-1 text-sm bg-transparent"
+            />
+          ) : (
+            <span
+              className="ml-1 text-sm flex-1 truncate"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setEditingId(chat.id);
+              }}
+            >
+              {chat.title}
+            </span>
+          )}
+          {/* Delete icon */}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteChatHandler(chat.id);
+            }}
+            className="opacity-0 group-hover:opacity-100 text-red-600 hover:text-red-800 transition-opacity duration-150"
+          >
+            <Trash className="h-4 w-4" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 
   const renderFolders = () => (
     <div className="space-y-1">
@@ -201,7 +305,7 @@ export function AppSidebar() {
                         className="size-7 opacity-100 transition-opacity duration-200 absolute right-0 p-0"
                         onClick={(e) => {
                           e.stopPropagation();
-                          // Handle create new chat
+                          createNewChat();
                         }}
                       >
                         <Plus className="h-[15px] w-[15px]" />
@@ -215,9 +319,23 @@ export function AppSidebar() {
               </div>
               <CollapsibleContent>
                 <SidebarGroupContent>
-                  <div className="px-4 py-2 text-sm text-muted-foreground">
-                    No chats available
-                  </div>
+                  {chats.length === 0 ? (
+                    <div className="px-4 py-8 text-center">
+                      <MessageSquare className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+                      <p className="text-sm text-muted-foreground mb-4">
+                        Start a conversation with AI
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => createNewChat()}
+                      >
+                        New chat
+                      </Button>
+                    </div>
+                  ) : (
+                    renderChats()
+                  )}
                 </SidebarGroupContent>
               </CollapsibleContent>
             </Collapsible>

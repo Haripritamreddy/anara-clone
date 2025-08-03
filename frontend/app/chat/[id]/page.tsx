@@ -3,7 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Globe } from "lucide-react";
 import {
   ChatContainerContent,
   ChatContainerRoot,
@@ -20,11 +20,22 @@ import {
   PromptInputTextarea,
   PromptInputAction,
 } from "@/components/ui/prompt-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { FolderCombobox } from "@/components/ui/folder-combobox";
 import { ScrollButton } from "@/components/ui/scroll-button";
 import { use, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import { messageService, chatService, type Chat } from "@/lib/db";
 import { useState } from "react";
+import { useChats } from "@/contexts/ChatContext";
+import { cn } from "@/lib/utils";
 
 export default function ChatPage({
   params,
@@ -33,8 +44,12 @@ export default function ChatPage({
 }) {
   const { open } = useSidebar();
   const { id } = use(params);
+  const searchParams = useSearchParams();
   const { data: session } = useSession();
   const [chat, setChat] = useState<Chat | null>(null);
+  const { refreshChats } = useChats();
+  const [selectedFolder, setSelectedFolder] = useState("");
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const { messages, input, handleInputChange, handleSubmit, setMessages } = useChat({
     onFinish: async (message) => {
       // Save assistant message to IndexedDB
@@ -46,6 +61,8 @@ export default function ChatPage({
           createdAt: new Date().toISOString(),
           userId: session.user.email,
         });
+        // Refresh chats to update updatedAt timestamp
+        refreshChats();
       }
     },
   });
@@ -139,18 +156,24 @@ export default function ChatPage({
                   });
                 }
               }
-            } catch (error) {
-              console.error("Failed to get AI response:", error);
-            }
+            } catch {
+                  }
           }, 100);
         }
-      } catch (error) {
-        console.error("Failed to load chat data:", error);
+      } catch {
       }
     };
 
     loadChatAndMessages();
   }, [id, session?.user?.email, session?.user, setMessages]);
+
+  // Set folder from URL parameter
+  useEffect(() => {
+    const folderParam = searchParams.get('folder');
+    if (folderParam) {
+      setSelectedFolder(folderParam);
+    }
+  }, [searchParams]);
 
   const handleChatSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -165,6 +188,9 @@ export default function ChatPage({
       createdAt: new Date().toISOString(),
       userId: session.user.email,
     });
+    
+    // Refresh chats to update updatedAt timestamp
+    refreshChats();
     
     // Handle the submission with AI
     handleSubmit(e);
@@ -256,7 +282,44 @@ export default function ChatPage({
                     onChange={handleInputChange}
                     placeholder="Ask a question..."
                   />
-                  <PromptInputActions className="justify-end">
+                  <PromptInputActions className="justify-between">
+                    <div className="flex items-center gap-2">
+                      <PromptInputAction tooltip="Set response length">
+                        <Select defaultValue="250">
+                          <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="250">250 tokens</SelectItem>
+                            <SelectItem value="500">500 tokens</SelectItem>
+                            <SelectItem value="1000">1000 tokens</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </PromptInputAction>
+                      <PromptInputAction tooltip="Select folder to search">
+                        <FolderCombobox
+                          value={selectedFolder}
+                          onValueChange={setSelectedFolder}
+                          placeholder="Select folder..."
+                          className="w-auto"
+                        />
+                      </PromptInputAction>
+                      <PromptInputAction tooltip={webSearchEnabled ? "Disable web search" : "Enable web search"}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+                          className={cn(
+                            "h-auto p-1 text-xs",
+                            webSearchEnabled 
+                              ? "text-primary bg-primary/10" 
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Globe className="h-4 w-4" />
+                        </Button>
+                      </PromptInputAction>
+                    </div>
                     <PromptInputAction tooltip="Send message">
                       <Button
                         type="submit"
