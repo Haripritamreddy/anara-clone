@@ -2,7 +2,16 @@
 
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
-import { Upload, Link, ArrowUp, File, Folder, Trash, Globe } from "lucide-react";
+import { ModeToggle } from "@/components/mode-toggle";
+import {
+  Upload,
+  Link,
+  ArrowUp,
+  File,
+  Folder,
+  Trash,
+  Globe,
+} from "lucide-react";
 import {
   PromptInput,
   PromptInputActions,
@@ -81,17 +90,19 @@ export default function Home() {
     try {
       // 1. IMMEDIATE: Create folder and redirect
       const folderId = await createFolder("Untitled");
-      
+
       // 2. IMMEDIATE: Redirect to folder page
       router.push(`/folder/${folderId}`);
-      
+
       // 3. IMMEDIATE: Show processing toast
-      const fileNames = Array.from(files).map(f => f.name).join(", ");
+      const fileNames = Array.from(files)
+        .map((f) => f.name)
+        .join(", ");
       toast.loading(`Processing ${files.length} file(s): ${fileNames}`, {
         id: `upload-${folderId}`,
-        duration: 30000 // 30 second timeout for loading
+        duration: 30000, // 30 second timeout for loading
       });
-      
+
       // 4. BACKGROUND: Upload and process files
       const processFiles = async () => {
         try {
@@ -106,50 +117,53 @@ export default function Home() {
             formData.append("files", files[i]);
           }
 
-          const uploadResponse = await fetch("http://localhost:8000/ingest/file", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${jwtToken}`,
-            },
-            body: formData,
-          });
+          const uploadResponse = await fetch(
+            "http://localhost:8000/ingest/file",
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${jwtToken}`,
+              },
+              body: formData,
+            }
+          );
 
           if (!uploadResponse.ok) throw new Error("Failed to upload files");
 
           // Store documents in IndexedDB
-          const documentsToAdd = Array.from(files).map(file => ({
+          const documentsToAdd = Array.from(files).map((file) => ({
             name: file.name,
             folderId,
             type: file.type || "Unknown",
             size: file.size,
             uploadedAt: new Date().toISOString(),
-            userId: session.user?.email || ""
+            userId: session.user?.email || "",
           }));
 
           await documentService.addDocuments(documentsToAdd);
-          
+
           // Emit custom event to notify folder page to refresh
-          window.dispatchEvent(new CustomEvent('folderDocumentsUpdated', {
-            detail: { folderId }
-          }));
-          
+          window.dispatchEvent(
+            new CustomEvent("folderDocumentsUpdated", {
+              detail: { folderId },
+            })
+          );
+
           // Update toast with success
           toast.success(`Successfully processed ${files.length} file(s)`, {
             id: `upload-${folderId}`,
-            duration: 4000 // Auto-dismiss after 4 seconds
+            duration: 4000, // Auto-dismiss after 4 seconds
           });
-          
         } catch {
           toast.error("Failed to process files", {
             id: `upload-${folderId}`,
-            duration: 6000 // Keep errors visible longer
+            duration: 6000, // Keep errors visible longer
           });
         }
       };
-      
+
       // Fire and forget - don't block UI
       processFiles();
-      
     } catch {
       toast.error("Failed to create folder");
     }
@@ -157,26 +171,29 @@ export default function Home() {
 
   const handleImportUrls = async () => {
     if (!session || !session.user?.email) return;
-    
+
     const validUrls = importUrls.filter((url) => url.trim() !== "");
     if (validUrls.length === 0) return;
 
     try {
       // IMMEDIATE: Close dialog first
       setIsImportDialogOpen(false);
-      
+
       // 1. IMMEDIATE: Create folder and redirect
       const folderId = await createFolder("Untitled");
-      
+
       // 2. IMMEDIATE: Redirect to folder page
       router.push(`/folder/${folderId}`);
-      
+
       // 3. IMMEDIATE: Show processing toast
-      toast.loading(`Processing ${validUrls.length} URL(s): ${validUrls.join(", ")}`, {
-        id: `import-${folderId}`,
-        duration: 30000 // 30 second timeout for loading
-      });
-      
+      toast.loading(
+        `Processing ${validUrls.length} URL(s): ${validUrls.join(", ")}`,
+        {
+          id: `import-${folderId}`,
+          duration: 30000, // 30 second timeout for loading
+        }
+      );
+
       // 4. BACKGROUND: Import URLs
       const processUrls = async () => {
         try {
@@ -185,54 +202,57 @@ export default function Home() {
             throw new Error("Failed to get authentication token");
           }
 
-          const importResponse = await fetch("http://localhost:8000/ingest/url", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${jwtToken}`,
-            },
-            body: JSON.stringify({
-              urls: validUrls,
-              folder_id: folderId,
-            }),
-          });
+          const importResponse = await fetch(
+            "http://localhost:8000/ingest/url",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${jwtToken}`,
+              },
+              body: JSON.stringify({
+                urls: validUrls,
+                folder_id: folderId,
+              }),
+            }
+          );
 
           if (!importResponse.ok) throw new Error("Failed to import URLs");
 
           // Store documents in IndexedDB
-          const documentsToAdd = validUrls.map(url => ({
+          const documentsToAdd = validUrls.map((url) => ({
             name: url,
             folderId,
             type: "URL",
             uploadedAt: new Date().toISOString(),
-            userId: session.user?.email || ""
+            userId: session.user?.email || "",
           }));
 
           await documentService.addDocuments(documentsToAdd);
-          
+
           // Emit custom event to notify folder page to refresh
-          window.dispatchEvent(new CustomEvent('folderDocumentsUpdated', {
-            detail: { folderId }
-          }));
-          
+          window.dispatchEvent(
+            new CustomEvent("folderDocumentsUpdated", {
+              detail: { folderId },
+            })
+          );
+
           toast.success(`Successfully imported ${validUrls.length} URL(s)`, {
             id: `import-${folderId}`,
-            duration: 4000 // Auto-dismiss after 4 seconds
+            duration: 4000, // Auto-dismiss after 4 seconds
           });
-          
+
           setImportUrls([""]); // Reset the form
-          
         } catch {
           toast.error("Failed to import URLs", {
             id: `import-${folderId}`,
-            duration: 6000 // Keep errors visible longer
+            duration: 6000, // Keep errors visible longer
           });
         }
       };
-      
+
       // Fire and forget
       processUrls();
-      
     } catch {
       toast.error("Failed to create folder");
     }
@@ -240,14 +260,16 @@ export default function Home() {
 
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!chatMessage.trim() || !session?.user?.email) return;
-    
+
     try {
-      // 1. Create new chat with UUID as title
-      const chatId = crypto.randomUUID();
-      await chatService.createChat(chatId, session.user.email);
-      
+      // 1. Create new chat with friendly title and use returned ID
+      const chatId = await chatService.createChat(
+        "New Chat",
+        session.user.email
+      );
+
       // 2. Add user message to chat
       await messageService.addMessage({
         chatId,
@@ -256,16 +278,15 @@ export default function Home() {
         createdAt: new Date().toISOString(),
         userId: session.user.email,
       });
-      
+
       // 3. Refresh chats in sidebar
       await refreshChats();
-      
+
       // 4. Redirect to chat page with folder selection
-      const redirectUrl = selectedFolder 
+      const redirectUrl = selectedFolder
         ? `/chat/${chatId}?folder=${selectedFolder}`
         : `/chat/${chatId}`;
       router.push(redirectUrl);
-      
     } catch {
       toast.error("Failed to start chat");
     }
@@ -276,6 +297,9 @@ export default function Home() {
       <div className="flex-1 flex flex-col">
         <header className="flex h-14 items-center gap-4 px-4">
           {!open && <SidebarTrigger />}
+          <div className="ml-auto">
+            <ModeToggle />
+          </div>
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center p-8">
@@ -288,72 +312,83 @@ export default function Home() {
             </div>
             <div className="space-y-8">
               <form onSubmit={handleChatSubmit}>
-                <PromptInput 
+                <PromptInput
                   className="h-auto"
                   onSubmit={() => {
-                    const form = document.querySelector('form') as HTMLFormElement;
+                    const form = document.querySelector(
+                      "form"
+                    ) as HTMLFormElement;
                     if (form) {
-                      const event = new Event('submit', { bubbles: true, cancelable: true });
+                      const event = new Event("submit", {
+                        bubbles: true,
+                        cancelable: true,
+                      });
                       form.dispatchEvent(event);
                     }
                   }}
                 >
-                  <PromptInputTextarea 
-                    placeholder="Ask your library a question..." 
+                  <PromptInputTextarea
+                    placeholder="Ask your library a question..."
                     value={chatMessage}
                     onChange={(e) => setChatMessage(e.target.value)}
                   />
                   <PromptInputActions className="justify-between">
-                  <div className="flex items-center gap-2">
-                    <PromptInputAction tooltip="Set response length">
-                      <Select defaultValue="250">
-                        <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="250">250 tokens</SelectItem>
-                          <SelectItem value="500">500 tokens</SelectItem>
-                          <SelectItem value="1000">1000 tokens</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </PromptInputAction>
-                    <PromptInputAction tooltip="Select folder to search">
-                      <FolderCombobox
-                        value={selectedFolder}
-                        onValueChange={setSelectedFolder}
-                        placeholder="Select folder..."
-                        className="w-auto"
-                      />
-                    </PromptInputAction>
-                    <PromptInputAction tooltip={webSearchEnabled ? "Disable web search" : "Enable web search"}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setWebSearchEnabled(!webSearchEnabled)}
-                        className={cn(
-                          "h-auto p-1 text-xs",
-                          webSearchEnabled 
-                            ? "text-primary bg-primary/10" 
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
+                    <div className="flex items-center gap-2">
+                      <PromptInputAction tooltip="Set response length">
+                        <Select defaultValue="250">
+                          <SelectTrigger className="w-auto border-none shadow-none text-xs text-muted-foreground focus:ring-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="250">250 words</SelectItem>
+                            <SelectItem value="500">500 words</SelectItem>
+                            <SelectItem value="1000">1000 words</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </PromptInputAction>
+                      <PromptInputAction tooltip="Select folder to search">
+                        <FolderCombobox
+                          value={selectedFolder}
+                          onValueChange={setSelectedFolder}
+                          placeholder="Select folder..."
+                          className="w-auto"
+                        />
+                      </PromptInputAction>
+                      <PromptInputAction
+                        tooltip={
+                          webSearchEnabled
+                            ? "Disable web search"
+                            : "Enable web search"
+                        }
                       >
-                        <Globe className="h-4 w-4" />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+                          className={cn(
+                            "h-auto p-1 text-xs",
+                            webSearchEnabled
+                              ? "text-primary bg-primary/10"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <Globe className="h-4 w-4" />
+                        </Button>
+                      </PromptInputAction>
+                    </div>
+                    <PromptInputAction tooltip="Submit prompt">
+                      <Button
+                        type="submit"
+                        size="icon"
+                        variant="default"
+                        className="size-8 rounded-full"
+                        disabled={!chatMessage.trim()}
+                      >
+                        <ArrowUp className="size-5" />
                       </Button>
                     </PromptInputAction>
-                  </div>
-                  <PromptInputAction tooltip="Submit prompt">
-                    <Button
-                      type="submit"
-                      size="icon"
-                      variant="default"
-                      className="size-8 rounded-full"
-                      disabled={!chatMessage.trim()}
-                    >
-                      <ArrowUp className="size-5" />
-                    </Button>
-                  </PromptInputAction>
-                </PromptInputActions>
-              </PromptInput>
+                  </PromptInputActions>
+                </PromptInput>
               </form>
 
               {/* Hidden file inputs */}
@@ -380,7 +415,7 @@ export default function Home() {
 
               <div className="flex justify-center gap-4">
                 {/* Debug button */}
-                
+
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -418,7 +453,10 @@ export default function Home() {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
+                <Dialog
+                  open={isImportDialogOpen}
+                  onOpenChange={setIsImportDialogOpen}
+                >
                   <DialogTrigger asChild>
                     <Button
                       variant="outline"
@@ -473,10 +511,7 @@ export default function Home() {
                           Cancel
                         </Button>
                       </DialogClose>
-                      <Button 
-                        type="submit" 
-                        onClick={handleImportUrls}
-                      >
+                      <Button type="submit" onClick={handleImportUrls}>
                         Import
                       </Button>
                     </DialogFooter>

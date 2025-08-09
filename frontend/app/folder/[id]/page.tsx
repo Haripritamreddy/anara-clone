@@ -1,6 +1,7 @@
 "use client";
 
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { ModeToggle } from "@/components/mode-toggle";
 import { Button } from "@/components/ui/button";
 import { Link, File, Folder, MessageSquare, Upload, Trash } from "lucide-react";
 import {
@@ -31,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { use, useState, useRef, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { documentService, chatService, type Document } from "@/lib/db";
+import { documentService, type Document } from "@/lib/db";
 import { getJWTToken } from "@/lib/auth";
 import { toast } from "sonner";
 import { useChats } from "@/contexts/ChatContext";
@@ -66,14 +67,20 @@ export default function FolderPage({
       const { folderId } = event.detail;
       if (folderId === id) {
         console.log("🔄 Received document update event for folder:", id);
-        setRefreshTrigger(prev => prev + 1);
+        setRefreshTrigger((prev) => prev + 1);
       }
     };
 
-    window.addEventListener('folderDocumentsUpdated', handleDocumentsUpdated as EventListener);
-    
+    window.addEventListener(
+      "folderDocumentsUpdated",
+      handleDocumentsUpdated as EventListener
+    );
+
     return () => {
-      window.removeEventListener('folderDocumentsUpdated', handleDocumentsUpdated as EventListener);
+      window.removeEventListener(
+        "folderDocumentsUpdated",
+        handleDocumentsUpdated as EventListener
+      );
     };
   }, [id]);
 
@@ -81,7 +88,10 @@ export default function FolderPage({
     if (!session?.user?.email) return;
     try {
       console.log("🔄 Loading documents for folder:", id);
-      const docs = await documentService.getDocumentsInFolder(id, session.user.email);
+      const docs = await documentService.getDocumentsInFolder(
+        id,
+        session.user.email
+      );
       console.log("📄 Loaded documents:", docs.length);
       setDocuments(docs);
     } catch (error) {
@@ -109,12 +119,14 @@ export default function FolderPage({
 
     try {
       // IMMEDIATE: Show processing toast
-      const fileNames = Array.from(files).map(f => f.name).join(", ");
+      const fileNames = Array.from(files)
+        .map((f) => f.name)
+        .join(", ");
       toast.loading(`Processing ${files.length} file(s): ${fileNames}`, {
         id: `upload-${id}`,
-        duration: 30000 // 30 second timeout for loading
+        duration: 30000, // 30 second timeout for loading
       });
-      
+
       // BACKGROUND: Upload and process files
       const processFiles = async () => {
         try {
@@ -131,71 +143,84 @@ export default function FolderPage({
             formData.append("files", files[i]);
           }
 
-          const uploadResponse = await fetch("http://localhost:8000/ingest/file", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${jwtToken}`,
-            },
-            body: formData,
-          });
+          const uploadResponse = await fetch(
+            "http://localhost:8000/ingest/file",
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${jwtToken}`,
+              },
+              body: formData,
+            }
+          );
 
           if (!uploadResponse.ok) throw new Error("Failed to upload files");
 
           // Store documents in IndexedDB
-          const documentsToAdd = Array.from(files).map(file => ({
+          const documentsToAdd = Array.from(files).map((file) => ({
             name: file.name,
             folderId: id,
             type: file.type || "Unknown",
             size: file.size,
             uploadedAt: new Date().toISOString(),
-            userId: session.user?.email || ""
+            userId: session.user?.email || "",
           }));
 
           await documentService.addDocuments(documentsToAdd);
-          
+
           // Trigger UI refresh
-          setRefreshTrigger(prev => prev + 1);
+          setRefreshTrigger((prev) => prev + 1);
           console.log("🔄 Triggered UI refresh for file upload");
-          
+
           toast.success(`Successfully processed ${files.length} file(s)`, {
             id: `upload-${id}`,
-            duration: 4000 // Auto-dismiss after 4 seconds
+            duration: 4000, // Auto-dismiss after 4 seconds
           });
-          
         } catch (error) {
           console.error("Upload failed:", error);
-          toast.error(`Failed to process files: ${error instanceof Error ? error.message : 'Unknown error'}`, {
-            id: `upload-${id}`,
-            duration: 6000 // Keep errors visible longer
-          });
+          toast.error(
+            `Failed to process files: ${
+              error instanceof Error ? error.message : "Unknown error"
+            }`,
+            {
+              id: `upload-${id}`,
+              duration: 6000, // Keep errors visible longer
+            }
+          );
         }
       };
-      
+
       // Fire and forget
       processFiles();
-      
     } catch (error) {
       console.error("Upload failed:", error);
-      toast.error(`Failed to upload files: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      toast.error(
+        `Failed to upload files: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
   const handleImportUrls = async () => {
     if (!session || !session.user?.email) return;
-    
+
     const validUrls = importUrls.filter((url) => url.trim() !== "");
     if (validUrls.length === 0) return;
 
     try {
       // IMMEDIATE: Close dialog first
       setIsImportDialogOpen(false);
-      
+
       // IMMEDIATE: Show processing toast
-      toast.loading(`Processing ${validUrls.length} URL(s): ${validUrls.join(", ")}`, {
-        id: `import-${id}`,
-        duration: 30000 // 30 second timeout for loading
-      });
-      
+      toast.loading(
+        `Processing ${validUrls.length} URL(s): ${validUrls.join(", ")}`,
+        {
+          id: `import-${id}`,
+          duration: 30000, // 30 second timeout for loading
+        }
+      );
+
       // BACKGROUND: Import URLs
       const processUrls = async () => {
         try {
@@ -206,67 +231,76 @@ export default function FolderPage({
           }
 
           // Import URLs to backend
-          const importResponse = await fetch("http://localhost:8000/ingest/url", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${jwtToken}`,
-            },
-            body: JSON.stringify({
-              urls: validUrls,
-              folder_id: id,
-            }),
-          });
+          const importResponse = await fetch(
+            "http://localhost:8000/ingest/url",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${jwtToken}`,
+              },
+              body: JSON.stringify({
+                urls: validUrls,
+                folder_id: id,
+              }),
+            }
+          );
 
           if (!importResponse.ok) throw new Error("Failed to import URLs");
 
           // Store documents in IndexedDB
-          const documentsToAdd = validUrls.map(url => ({
+          const documentsToAdd = validUrls.map((url) => ({
             name: url,
             folderId: id,
             type: "URL",
             uploadedAt: new Date().toISOString(),
-            userId: session.user?.email || ""
+            userId: session.user?.email || "",
           }));
 
           await documentService.addDocuments(documentsToAdd);
           setImportUrls([""]); // Reset the form
-          
-          // Trigger UI refresh  
-          setRefreshTrigger(prev => prev + 1);
+
+          // Trigger UI refresh
+          setRefreshTrigger((prev) => prev + 1);
           console.log("🔄 Triggered UI refresh for URL import");
-          
+
           toast.success(`Successfully imported ${validUrls.length} URL(s)`, {
             id: `import-${id}`,
-            duration: 4000 // Auto-dismiss after 4 seconds
+            duration: 4000, // Auto-dismiss after 4 seconds
           });
-          
         } catch (error) {
           console.error("Import failed:", error);
-          toast.error(`Failed to import URLs: ${error instanceof Error ? error.message : 'Unknown error'}`, {
-            id: `import-${id}`,
-            duration: 6000 // Keep errors visible longer
-          });
+          toast.error(
+            `Failed to import URLs: ${
+              error instanceof Error ? error.message : "Unknown error"
+            }`,
+            {
+              id: `import-${id}`,
+              duration: 6000, // Keep errors visible longer
+            }
+          );
         }
       };
-      
+
       // Fire and forget
       processUrls();
-      
     } catch (error) {
       console.error("Import failed:", error);
-      toast.error(`Failed to import URLs: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      toast.error(
+        `Failed to import URLs: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`
+      );
     }
   };
 
   const handleNewChat = async () => {
     if (!session?.user?.email) return;
-    
+
     try {
-      // Create new chat using context (this will update the sidebar)
-      const chatId = crypto.randomUUID();
-      await createChat(chatId); // Use context method instead of direct service call
-      
+      // Create new chat using context and use returned ID
+      const chatId = await createChat("New Chat");
+
       // Navigate to chat page with folder parameter
       router.push(`/chat/${chatId}?folder=${id}`);
     } catch (error) {
@@ -280,6 +314,9 @@ export default function FolderPage({
       <div className="flex-1 flex flex-col">
         <header className="flex h-14 items-center gap-4 px-4">
           {!open && <SidebarTrigger />}
+          <div className="ml-auto">
+            <ModeToggle />
+          </div>
         </header>
 
         <main className="flex-1 p-8">
@@ -288,8 +325,8 @@ export default function FolderPage({
               <h1 className="text-3xl font-bold">Folder Contents - {id}</h1>
 
               <div className="flex gap-4">
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   className="flex items-center gap-2"
                   onClick={handleNewChat}
                 >
@@ -313,11 +350,11 @@ export default function FolderPage({
                   multiple
                   {...{ webkitdirectory: "true" }}
                 />
-                
+
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex items-center gap-2"
                     >
                       <Upload className="h-4 w-4" />
@@ -355,10 +392,13 @@ export default function FolderPage({
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <Dialog open={isImportDialogOpen} onOpenChange={setIsImportDialogOpen}>
+                <Dialog
+                  open={isImportDialogOpen}
+                  onOpenChange={setIsImportDialogOpen}
+                >
                   <DialogTrigger asChild>
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex items-center gap-2"
                     >
                       <Link className="h-4 w-4" />
@@ -410,10 +450,7 @@ export default function FolderPage({
                           Cancel
                         </Button>
                       </DialogClose>
-                      <Button 
-                        type="submit" 
-                        onClick={handleImportUrls}
-                      >
+                      <Button type="submit" onClick={handleImportUrls}>
                         Import
                       </Button>
                     </DialogFooter>

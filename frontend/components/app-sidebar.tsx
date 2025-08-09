@@ -43,7 +43,12 @@ export function AppSidebar() {
   const [hoveredSection, setHoveredSection] = useState<string | null>(null);
 
   const { data: session } = useSession();
-  const { folders, createFolder: contextCreateFolder, updateFolder: contextUpdateFolder, deleteFolder: contextDeleteFolder } = useFolders();
+  const {
+    folders,
+    createFolder: contextCreateFolder,
+    updateFolder: contextUpdateFolder,
+    deleteFolder: contextDeleteFolder,
+  } = useFolders();
   const { chats, createChat, deleteChat, updateChatTitle } = useChats();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [chatsOpen, setChatsOpen] = useState(true);
@@ -55,7 +60,7 @@ export function AppSidebar() {
 
   const createFolder = async () => {
     if (!session?.user?.email) return;
-    
+
     setFoldersOpen(true);
     try {
       const folderId = await contextCreateFolder("Untitled");
@@ -67,21 +72,20 @@ export function AppSidebar() {
 
   const createNewChat = async () => {
     if (!session?.user?.email) return;
-    
+
     setChatsOpen(true);
     try {
-      const chatId = crypto.randomUUID();
-      await createChat(chatId); // Title will be the UUID
-      
+      const chatId = await createChat("New Chat");
+
       // Check if we're on a folder page to maintain folder context
       const currentFolderId = pathname.startsWith("/folder/")
         ? pathname.split("/folder/")[1]
         : null;
-      
-      const redirectUrl = currentFolderId 
+
+      const redirectUrl = currentFolderId
         ? `/chat/${chatId}?folder=${currentFolderId}`
         : `/chat/${chatId}`;
-      
+
       router.push(redirectUrl);
     } catch (error) {
       console.error("❌ Error creating chat:", error);
@@ -90,7 +94,7 @@ export function AppSidebar() {
 
   const updateFolderName = async (id: string, name: string) => {
     if (!session?.user?.email) return;
-    
+
     try {
       await contextUpdateFolder(id, name);
     } catch (error) {
@@ -100,7 +104,7 @@ export function AppSidebar() {
 
   const updateChatName = async (id: string, title: string) => {
     if (!session?.user?.email) return;
-    
+
     try {
       await updateChatTitle(id, title);
     } catch (error) {
@@ -112,7 +116,7 @@ export function AppSidebar() {
 
   const deleteFolder = async (id: string) => {
     if (!session?.user?.email) return;
-    
+
     // Check if we're currently viewing the folder being deleted
     const currentFolderId = pathname.startsWith("/folder/")
       ? pathname.split("/folder/")[1]
@@ -124,10 +128,9 @@ export function AppSidebar() {
         router.push("/");
         console.log("⚡ Redirected to home immediately");
       }
-      
+
       // Then delete (UI will update instantly, Pinecone cleanup happens in background)
       await contextDeleteFolder(id);
-      
     } catch (error) {
       console.error("❌ Error deleting folder:", error);
     }
@@ -135,7 +138,7 @@ export function AppSidebar() {
 
   const deleteChatHandler = async (id: string) => {
     if (!session?.user?.email) return;
-    
+
     // Check if we're currently viewing the chat being deleted
     const currentChatId = pathname.startsWith("/chat/")
       ? pathname.split("/chat/")[1]
@@ -146,10 +149,9 @@ export function AppSidebar() {
       if (currentChatId === id) {
         router.push("/new");
       }
-      
+
       // Then delete
       await deleteChat(id);
-      
     } catch (error) {
       console.error("❌ Error deleting chat:", error);
     }
